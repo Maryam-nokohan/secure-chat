@@ -49,6 +49,7 @@ type Signal struct {
 type Envelope struct {
 	To      []string        `json:"to"`
 	Payload json.RawMessage `json:"payload"`
+	SentAt  int64           `json:"sent_at"`
 }
 
 type GroupCall struct {
