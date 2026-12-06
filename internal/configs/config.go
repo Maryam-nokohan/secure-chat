@@ -32,4 +32,7 @@ type Config struct {
 	S3Endpoint        string
 	S3PublicEndpoint  string
 	S3UsePathStyle    bool
+
+	TURNURLs   string
+	TURNSecret string
 }
