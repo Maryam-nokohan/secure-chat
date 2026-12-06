@@ -23,9 +23,10 @@ func SetupRoutes(
 	jwtSvc ports.TokenService,
 	userSvc ports.UserServicesI,
 	attachmentHandler *handlers.AttachmentHandler,
+	callHandler *handlers.CallHandler,
 ) {
 	setupPublicRoutes(r, authHandler)
-	setupProtectedRoutes(r, wsHandler, roomHandler, userHandler, contactHandler, settingsHandler, jwtSvc, userSvc, attachmentHandler)
+	setupProtectedRoutes(r, wsHandler, roomHandler, userHandler, contactHandler, settingsHandler, jwtSvc, userSvc, attachmentHandler, callHandler)
 	setupAdminRoutes(r, adminHandler, jwtSvc)
 }
 
@@ -58,6 +59,7 @@ func setupProtectedRoutes(
 	jwtSvc ports.TokenService,
 	userSvc ports.UserServicesI,
 	attachmentHandler *handlers.AttachmentHandler,
+	callHandler *handlers.CallHandler,
 ) {
 	api := r.Group("/")
 	api.Use(middlewares.AuthMiddleware(jwtSvc))
@@ -84,6 +86,8 @@ func setupProtectedRoutes(
 	api.GET("/avatar/:id", settingsHandler.ServeAvatar)
 	api.POST("/rooms/:id/attachments", attachmentHandler.Upload)
 	api.GET("/rooms/:id/attachments/:attachmentId", attachmentHandler.Download)
+
+	api.GET("/calls/ice", callHandler.ICE)
 
 	api.POST("/api/setup-encryption/send-code", middlewares.EmailCodeRateLimiter(), userHandler.SendSetupEmailCode)
 	api.POST("/api/setup-encryption", func(c *gin.Context) { userHandler.SubmitSetupEncryption(c, userSvc) })

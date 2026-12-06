@@ -7,6 +7,7 @@ import (
 
 	"github.com/gofrs/uuid"
 	"github.com/gorilla/websocket"
+	domainCall "github.com/maryam-nokohan/secure-chat/internal/core/domain/call"
 	"github.com/maryam-nokohan/secure-chat/internal/core/domain/message"
 	"github.com/maryam-nokohan/secure-chat/internal/core/ports"
 	"github.com/maryam-nokohan/secure-chat/pkg"
@@ -21,6 +22,7 @@ type Client struct {
 	Hub      *Hub
 	Broker   ports.MessageBroker
 	ChatSvc  ports.ChatServiceI
+	CallSvc  ports.CallServiceI
 }
 
 func (c *Client) publish(payload []byte) {
@@ -30,9 +32,42 @@ func (c *Client) publish(payload []byte) {
 	}
 }
 
+func (c *Client) sendJSON(v any) {
+	b, err := json.Marshal(v)
+	if err != nil {
+		return
+	}
+	select {
+	case c.Send <- b:
+	default:
+	}
+}
+
+func (c *Client) handleCall(in IncomingMessage) {
+	if c.CallSvc == nil {
+		c.sendJSON(map[string]string{"type": "call_error", "call_id": in.CallID, "reason": "calls are not available"})
+		return
+	}
+	actor := domainCall.CallActor{ID: uuid.FromStringOrNil(c.ID), Username: c.Username}
+	sig := domainCall.Signal{
+		Type:   in.Type,
+		CallID: in.CallID,
+		RoomID: in.RoomID,
+		Media:  in.Media,
+		To:     in.To,
+		Data:   in.Data,
+	}
+	if err := c.CallSvc.RelayP2P(context.Background(), actor, sig); err != nil {
+		c.sendJSON(map[string]string{"type": "call_error", "call_id": in.CallID, "reason": err.Error()})
+	}
+}
+
 func (c *Client) ReadPump(msgSvc ports.MessageServiceI) {
 	defer func() {
 		c.Hub.Unregister <- c
+		if c.CallSvc != nil {
+			c.CallSvc.UserDisconnected(context.Background(), c.ID)
+		}
 		c.Conn.Close()
 	}()
 
@@ -182,6 +217,9 @@ func (c *Client) ReadPump(msgSvc ports.MessageServiceI) {
 				continue
 			}
 			c.publish(payload)
+
+		case domainCall.TypeInvite, domainCall.TypeAccept, domainCall.TypeDecline, domainCall.TypeEnd, domainCall.TypeSignal:
+			c.handleCall(incoming)
 		}
 	}
 }

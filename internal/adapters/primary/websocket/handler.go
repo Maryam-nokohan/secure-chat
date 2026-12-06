@@ -14,11 +14,12 @@ type Handler struct {
 	Hub     *Hub
 	MsgSvc  ports.MessageServiceI
 	Broker  ports.MessageBroker
-	ChatSvc ports.ChatServiceI 
+	ChatSvc ports.ChatServiceI
+	CallSvc ports.CallServiceI
 }
 
-func NewHandler(hub *Hub, msgSvc ports.MessageServiceI, broker ports.MessageBroker, chatSvc ports.ChatServiceI) *Handler {
-	return &Handler{Hub: hub, MsgSvc: msgSvc, Broker: broker, ChatSvc: chatSvc}
+func NewHandler(hub *Hub, msgSvc ports.MessageServiceI, broker ports.MessageBroker, chatSvc ports.ChatServiceI, callSvc ports.CallServiceI) *Handler {
+	return &Handler{Hub: hub, MsgSvc: msgSvc, Broker: broker, ChatSvc: chatSvc, CallSvc: callSvc}
 }
 
 var Upgrader = websocket.Upgrader{
@@ -27,15 +28,16 @@ var Upgrader = websocket.Upgrader{
 	CheckOrigin: func(r *http.Request) bool {
 		origin := r.Header.Get("Origin")
 		if origin == "" {
-			return true 
+			return true
 		}
 		u, err := url.Parse(origin)
 		if err != nil {
 			return false
 		}
-		return u.Host == r.Host 
-		},
+		return u.Host == r.Host
+	},
 }
+
 func (h *Handler) HandleWebSocket(c *gin.Context) {
 	userID, existsID := c.Get("userID")
 	username, existsName := c.Get("username")
@@ -54,6 +56,7 @@ func (h *Handler) HandleWebSocket(c *gin.Context) {
 		Hub:      h.Hub,
 		Broker:   h.Broker,
 		ChatSvc:  h.ChatSvc,
+		CallSvc:  h.CallSvc,
 		Conn:     conn,
 		Send:     make(chan []byte, 256),
 		ID:       userID.(string),
