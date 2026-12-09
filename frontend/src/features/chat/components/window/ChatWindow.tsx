@@ -1,8 +1,10 @@
 import { useState } from "react";
 import { IconButton } from "@/shared/ui/IconButton";
 import { useChat } from "../../state/ChatProvider";
+import { useCallContext } from "../../state/CallProvider";
 import { RoomInfoModal } from "../modals/RoomInfoModal";
 import { Composer } from "../composer/Composer";
+import { PhoneIcon } from "../call/CallOverlay";
 import { EmptyState } from "./EmptyState";
 import { MessageList } from "./MessageList";
 import { Avatar } from "@/shared/ui/Avatar";
@@ -18,6 +20,7 @@ export function ChatWindow() {
     sidebarOpen,
     setSidebarOpen,
   } = useChat();
+  const { call, startCall } = useCallContext();
 
   const [infoOpen, setInfoOpen] = useState(false);
 
@@ -110,6 +113,20 @@ export function ChatWindow() {
             </p>
           </div>
         </button>
+
+        {isDirect && otherMember && (
+          <IconButton
+            onClick={() =>
+              void startCall(otherMember.id, displayName, activeRoomId)
+            }
+            disabled={call.status !== "idle"}
+            className="disabled:opacity-40"
+            aria-label="Voice call"
+            title="Voice call"
+          >
+            <PhoneIcon />
+          </IconButton>
+        )}
 
         <IconButton
           onClick={() => setInfoOpen(true)}

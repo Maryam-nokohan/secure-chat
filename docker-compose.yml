@@ -25,24 +25,20 @@ services:
   nats:
     image: nats:2.10-alpine
     container_name: secure-chat-nats
-    restart: always
-    command:
-      - "-js"
-      - "-sd"
-      - "/data"
-      - "-m"
-      - "8222"
+    restart: unless-stopped
+    stop_grace_period: 30s
+    command: ["-js", "-sd", "/data", "-m", "8222"]
     ports:
       - "127.0.0.1:4222:4222"
       - "127.0.0.1:8222:8222"
     volumes:
       - nats_data:/data
     healthcheck:
-      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8222/jsz"]
+      test: ["CMD", "wget", "--no-verbose", "--tries=1", "--spider", "http://localhost:8222/healthz?js-enabled-only=true"]
       interval: 5s
       timeout: 3s
-      retries: 10
-      start_period: 10s
+      retries: 12
+      start_period: 20s
 
   seaweedfs:
     image: chrislusf/seaweedfs:latest
@@ -85,6 +81,17 @@ services:
     ports:
       - "127.0.0.1:8025:8025"   # inbox UI
       - "127.0.0.1:1025:1025"   # SMTP
+
+  coturn:
+    image: coturn/coturn:latest
+    container_name: secure-chat-coturn
+    restart: unless-stopped
+    network_mode: host
+    command: >
+      -n --log-file=stdout --realm=hovar --fingerprint --no-cli
+      --use-auth-secret --static-auth-secret=${TURN_SECRET}
+      --listening-port=3478 --min-port=49160 --max-port=49200
+
   app:
     build: .
     container_name: secure-chat-app
@@ -106,7 +113,6 @@ services:
         condition: service_healthy
       seaweedfs-init:
         condition: service_completed_successfully
-
 volumes:
   seaweedfs_data:
   postgres_data:

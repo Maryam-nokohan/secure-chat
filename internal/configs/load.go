@@ -44,6 +44,8 @@ func Load() (*Config, error) {
 		SMTPUsername:       os.Getenv("SMTP_USERNAME"),
 		SMTPPassword:       os.Getenv("SMTP_PASSWORD"),
 		SMTPFrom:           os.Getenv("SMTP_FROM"),
+		TURNURLs:           os.Getenv("TURN_URLS"),
+		TURNSecret:         os.Getenv("TURN_SECRET"),
 	}
 
 	cfg.DSN = fmt.Sprintf(

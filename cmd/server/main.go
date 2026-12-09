@@ -29,8 +29,10 @@ import (
 	"github.com/maryam-nokohan/secure-chat/internal/adapters/secondary/postgres/migrations"
 	redisPkg "github.com/maryam-nokohan/secure-chat/internal/adapters/secondary/redis"
 	"github.com/maryam-nokohan/secure-chat/internal/adapters/secondary/s3storage"
+	"github.com/maryam-nokohan/secure-chat/internal/adapters/secondary/turn"
 	"github.com/maryam-nokohan/secure-chat/internal/configs"
 	adminApp "github.com/maryam-nokohan/secure-chat/internal/core/application/admin"
+	callApp "github.com/maryam-nokohan/secure-chat/internal/core/application/call"
 	chatApp "github.com/maryam-nokohan/secure-chat/internal/core/application/chat"
 	contactApp "github.com/maryam-nokohan/secure-chat/internal/core/application/contact"
 	msgApp "github.com/maryam-nokohan/secure-chat/internal/core/application/message"
@@ -134,6 +136,12 @@ func main() {
 
 	attachmentRepo := postgres.NewAttachmentRepository(db)
 
+	// 1:1 voice calls: signaling goes through the WebSocket + NATS, media is
+	// peer-to-peer (TURN relays it when a direct path isn't possible).
+	// Group calls need a LiveKit token issuer; nil keeps them disabled.
+	iceProvider := turn.New(turn.Config{URLs: setup.SplitCSV(cfg.TURNURLs), Secret: cfg.TURNSecret})
+	callSvc := callApp.NewService(chatSvc, broker, nil)
+
 	hub := websocket.NewHub()
 	go hub.Run()
 
@@ -152,10 +160,11 @@ func main() {
 	settingsHandler := handlers.NewSettingsHandler(userRepo, fileStorage)
 	contactHandler := handlers.NewContactHandler(contactSvc)
 	authHandler := handlers.NewAuthHandler(userSvc, oauthSvc, verificationSvc)
-	wsHandler := websocket.NewHandler(hub, msgSvc, broker, chatSvc)
+	wsHandler := websocket.NewHandler(hub, msgSvc, broker, chatSvc, callSvc)
 	roomHandler := handlers.NewRoomHandler(chatSvc, msgSvc, hub)
 	userHandler := handlers.NewUserHandler(userRepo, verificationSvc)
 	adminHandler := handlers.NewAdminHandler(adminSvc, hub)
+	callHandler := handlers.NewCallHandler(callSvc, iceProvider)
 
 	gin.SetMode(gin.ReleaseMode)
 	r := gin.Default()
@@ -173,7 +182,7 @@ func main() {
 	})
 	r.Static("/static", "./static")
 	r.LoadHTMLGlob("templates/**/*.html")
-	routes.SetupRoutes(r, authHandler, wsHandler, roomHandler, userHandler, adminHandler, contactHandler, settingsHandler, jwtSvc, userSvc, attachmentHandler)
+	routes.SetupRoutes(r, authHandler, wsHandler, roomHandler, userHandler, adminHandler, contactHandler, settingsHandler, jwtSvc, userSvc, attachmentHandler, callHandler)
 	spa.Register(r, frontendDist)
 	srv := &http.Server{
 		Addr:    ":8080",

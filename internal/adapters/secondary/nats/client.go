@@ -42,39 +42,72 @@ type Client struct {
 	consumers []jetstream.ConsumeContext
 }
 
+func connectWithRetry(url string) (*nats.Conn, error) {
+	var lastErr error
+	for i := 1; i <= 30; i++ {
+		conn, err := nats.Connect(
+			url,
+			nats.Name("secure-chat"),
+			nats.Timeout(3*time.Second),
+			nats.MaxReconnects(-1),
+			nats.ReconnectWait(2*time.Second),
+			nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
+				if err != nil {
+					pkg.LogError(err)
+				}
+			}),
+			nats.ReconnectHandler(func(_ *nats.Conn) { pkg.LogInfo("Reconnected to NATS") }),
+		)
+		if err == nil {
+			return conn, nil
+		}
+		lastErr = err
+		pkg.LogInfo(fmt.Sprintf("NATS not reachable (attempt %d/30): %v", i, err))
+		time.Sleep(2 * time.Second)
+	}
+	return nil, lastErr
+}
+
+func waitForJetStream(conn *nats.Conn, js jetstream.JetStream) error {
+	deadline := time.Now().Add(90 * time.Second)
+	var lastErr error
+	for time.Now().Before(deadline) {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		_, err := js.AccountInfo(ctx)
+		cancel()
+		if err == nil {
+			return nil
+		}
+		lastErr = err
+		pkg.LogInfo(fmt.Sprintf("JetStream not ready (conn=%s url=%s): %v",
+			conn.Status(), conn.ConnectedUrl(), err))
+		time.Sleep(2 * time.Second)
+	}
+	return lastErr
+}
+
 func NewNATS(url string) (ports.MessageBroker, error) {
 	pkg.LogInfo("Initializing NATS (JetStream)...")
 
-	conn, err := nats.Connect(
-		url,
-		nats.Name("secure-chat"),
-		nats.Timeout(10*time.Second),
-		nats.RetryOnFailedConnect(true),
-		nats.MaxReconnects(-1),
-		nats.ReconnectWait(2*time.Second),
-		nats.DisconnectErrHandler(func(_ *nats.Conn, err error) {
-			if err != nil {
-				pkg.LogError(err)
-			}
-		}),
-		nats.ReconnectHandler(func(_ *nats.Conn) {
-			pkg.LogInfo("Reconnected to NATS")
-		}),
-	)
+	conn, err := connectWithRetry(url)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("connect to NATS: %w", err)
 	}
-
 	js, err := jetstream.New(conn)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get JetStream context: %w", err)
 	}
+	if err := waitForJetStream(conn, js); err != nil {
+		return nil, fmt.Errorf("JetStream never became ready: %w", err)
+	}
 
-	if err := ensureStreamWithRetry(js); err != nil {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	if err := ensureStream(ctx, js); err != nil {
 		return nil, fmt.Errorf("failed to ensure JetStream stream: %w", err)
 	}
 
-	pkg.LogInfo("NATS JetStream ready — stream " + streamName + " is persisting subjects chat.>")
+	pkg.LogInfo("NATS JetStream ready, stream " + streamName + " persisting chat.>")
 	return &Client{conn: conn, js: js}, nil
 }
 

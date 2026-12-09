@@ -8,14 +8,52 @@ export type WsIncoming =
   | { type: 'presence'; user_id: string; username: string; online: boolean }
   | { type: 'action_denied'; reason: string }
 
+export type CallType = 'call_invite' | 'call_accept' | 'call_decline' | 'call_end' | 'call_signal'
+
+export interface CallIncoming {
+  type: CallType | 'call_ended' | 'call_error'
+  call_id: string
+  room_id?: string
+  from?: string
+  username?: string
+  media?: string
+  reason?: string
+  data?: { description?: RTCSessionDescriptionInit; candidate?: RTCIceCandidateInit }
+}
+
+export interface CallOutgoing {
+  type: CallType
+  call_id: string
+  room_id: string
+  to: string
+  media?: 'audio' | 'video'
+  data?: unknown
+}
+
 export type WsOutgoing =
   | { type: 'join'; room_id: string }
   | { type: 'message'; room_id: string; ciphertext: string; nonce: string; keys: Record<string, string> }
   | { type: 'edit'; room_id: string; message_id: string; ciphertext: string; nonce: string; keys: Record<string, string> }
   | { type: 'delete'; room_id: string; message_id: string }
+  | CallOutgoing
 
 type Listener = (msg: WsIncoming) => void
 type StatusListener = (status: 'connecting' | 'online' | 'offline') => void
+type CallListener = (msg: CallIncoming) => void
+
+const callListeners = new Set<CallListener>()
+let activeSocket: ChatSocket | null = null
+
+export function onCallMessage(fn: CallListener): () => void {
+  callListeners.add(fn)
+  return () => {
+    callListeners.delete(fn)
+  }
+}
+
+export function sendCallMessage(msg: CallOutgoing): boolean {
+  return activeSocket?.send(msg) ?? false
+}
 
 export class ChatSocket {
   private ws: WebSocket | null = null
@@ -27,6 +65,7 @@ export class ChatSocket {
 
   connect(): void {
     this.closedByUser = false
+    activeSocket = this
     this.open()
   }
 
@@ -49,10 +88,13 @@ export class ChatSocket {
     }
     this.ws.onmessage = (event) => {
       try {
-        const msg = JSON.parse(event.data) as WsIncoming
-        this.listeners.forEach((fn) => fn(msg))
+        const msg = JSON.parse(event.data) as WsIncoming | CallIncoming
+        if (msg.type.startsWith('call_')) {
+          callListeners.forEach((fn) => fn(msg as CallIncoming))
+          return
+        }
+        this.listeners.forEach((fn) => fn(msg as WsIncoming))
       } catch {
-        // ignore malformed frames
       }
     }
   }
@@ -92,6 +134,7 @@ export class ChatSocket {
 
   close(): void {
     this.closedByUser = true
+    if (activeSocket === this) activeSocket = null
     this.ws?.close()
   }
 }

@@ -75,18 +75,18 @@ func (h *Hub) Run() {
 }
 
 func (h *Hub) JoinRoom(client *Client, roomID string) {
-    h.mu.Lock()
-    if h.Rooms[roomID] == nil {
-        h.Rooms[roomID] = make(map[string]*Client)
-    }
-    if client.Room != "" {
-        delete(h.Rooms[client.Room], client.ID)
-    }
-    h.Rooms[roomID][client.ID] = client
-    client.Room = roomID
-    h.mu.Unlock()
+	h.mu.Lock()
+	if h.Rooms[roomID] == nil {
+		h.Rooms[roomID] = make(map[string]*Client)
+	}
+	if client.Room != "" {
+		delete(h.Rooms[client.Room], client.ID)
+	}
+	h.Rooms[roomID][client.ID] = client
+	client.Room = roomID
+	h.mu.Unlock()
 
-    h.broadcastPresence(client, true, []string{roomID})
+	h.broadcastPresence(client, true, []string{roomID})
 }
 
 func (h *Hub) BroadcastToRoom(roomID string, payload []byte) {
@@ -95,6 +95,17 @@ func (h *Hub) BroadcastToRoom(roomID string, payload []byte) {
 	for _, client := range h.Rooms[roomID] {
 		select {
 		case client.Send <- payload:
+		default:
+		}
+	}
+}
+
+func (h *Hub) SendToUser(userID string, payload []byte) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if c, ok := h.Clients[userID]; ok {
+		select {
+		case c.Send <- payload:
 		default:
 		}
 	}
@@ -111,26 +122,26 @@ func (h *Hub) GetOnlineUserIDs() map[string]bool {
 }
 
 func (h *Hub) broadcastPresence(client *Client, online bool, roomIDs []string) {
-    if len(roomIDs) == 0 {
-        return
-    }
-    event, _ := json.Marshal(PresenceEvent{
-        Type:     "presence",
-        UserID:   client.ID,
-        Username: client.Username,
-        Online:   online,
-    })
-    h.mu.Lock()
-    defer h.mu.Unlock()
-    for _, roomID := range roomIDs {
-        for cID, c := range h.Rooms[roomID] {
-            if cID == client.ID {
-                continue
-            }
-            select {
-            case c.Send <- event:
-            default:
-            }
-        }
-    }
+	if len(roomIDs) == 0 {
+		return
+	}
+	event, _ := json.Marshal(PresenceEvent{
+		Type:     "presence",
+		UserID:   client.ID,
+		Username: client.Username,
+		Online:   online,
+	})
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	for _, roomID := range roomIDs {
+		for cID, c := range h.Rooms[roomID] {
+			if cID == client.ID {
+				continue
+			}
+			select {
+			case c.Send <- event:
+			default:
+			}
+		}
+	}
 }
